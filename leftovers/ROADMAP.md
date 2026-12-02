@@ -1,7 +1,7 @@
 # Leftovers: enhancement list
 
 From a code review on 2 December 2026. Grouped by priority, most useful first.
-Items 1 to 3 were built on 2 December 2026; the rest are not built yet.
+Items 1 to 3 and 5 were built on 2 December 2026; the rest are not built yet.
 
 ## High priority
 
@@ -12,7 +12,7 @@ Items 1 to 3 were built on 2 December 2026; the rest are not built yet.
 
 ## Medium priority
 
-5. **History view.** Eaten and tossed items are already saved with `finished_at` but you can't see them. A "History" tab could list the last 30 days, with an option to put an item back, plus a simple "eaten vs thrown out this month" count.
+5. ✅ **History view.** Eaten and tossed items are already saved with `finished_at` but you can't see them. A "History" tab could list the last 30 days, with an option to put an item back, plus a simple "eaten vs thrown out this month" count.
 6. **Expiry reminders.** A daily "use these today" notification. This is the hardest item: it needs web push (works on iPhone only for apps added to the home screen, iOS 16.4+) plus a scheduled Supabase function to send it. A simpler first step: a badge count on the app icon, or a daily email digest (but that means setting up email).
 7. **Show who added it.** `created_by` is saved but never shown. Showing a name needs a small `profiles` table, because the app can't read other members' emails.
 8. **Works offline for viewing.** There's no service worker, so the app won't open without a connection. Caching the last list would let you check the fridge in a store basement. Saving changes offline and syncing later is a bigger job.

@@ -129,3 +129,21 @@ button.food-photo { cursor: zoom-in; }
   .tabs { width: 100%; }
   .tab { flex: 1; }
 }
+
+/* — history — */
+.history-head { margin-bottom: var(--space-4); }
+.history-head .btn-ghost { margin-left: calc(var(--space-1) * -1); margin-bottom: var(--space-2); }
+.history-title { font-size: 30px; margin: 0; }
+.history-title:focus { outline: none; }
+.history-summary { margin-bottom: var(--space-6); padding: var(--space-4); }
+.history-summary .card-kicker { color: var(--color-accent-700); font-size: 12px; }
+.history-stats { display: flex; gap: var(--space-6); }
+.stat { display: flex; align-items: baseline; gap: var(--space-2); font-size: 15px; color: var(--color-neutral-800); }
+.stat-num { font: 34px var(--font-heading); color: var(--color-text); }
+.history-row { padding: var(--space-2) var(--space-3); }
+.food-photo.small { width: 48px; height: 48px; border-radius: var(--radius-sm); }
+.food-info.static { cursor: default; }
+.status-eaten { color: var(--color-accent-2-800); background: var(--color-accent-2-100); }
+.status-tossed { color: var(--color-neutral-800); background: var(--color-neutral-200); }
+.put-back { flex-shrink: 0; padding-block: 8px; }
+.btn-icon[aria-pressed="true"] { background: var(--color-accent-100); color: var(--color-accent-800); }

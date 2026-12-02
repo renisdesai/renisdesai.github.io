@@ -30,6 +30,8 @@ const ICONS = {
   bowl: 'M20 8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2c0 4 2 5 2 9a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2c0-4 2-5 2-9zM7 14h10',
   check: 'M20 6L9 17l-5-5',
   trash: 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6h12z',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
+  back: 'M19 12H5M12 19l-7-7 7-7',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
 };
 
@@ -72,7 +74,11 @@ const DEFAULT_DAYS = { fridge: 4, freezer: 90 };
 /* ---------- state ---------- */
 
 const state = {
+  view: 'list', // 'list' or 'history'
   items: [],
+  history: [],
+  historyLoaded: false,
+  historyError: '',
   tab: 'all',
   search: '',
   loadError: '',
@@ -176,6 +182,9 @@ function renderSignIn() {
 
 let $list = null;
 let $offline = null;
+let $listView = null;
+let $history = null;
+let $historyBtn = null;
 
 function renderMain(email) {
   const tabs = ['all', 'fridge', 'freezer'].map((t) =>
@@ -197,6 +206,17 @@ function renderMain(email) {
   $offline = h('div', { class: 'offline', role: 'status', hidden: navigator.onLine },
     'You’re offline. Changes will fail until you reconnect.');
   $list = h('div', { 'aria-live': 'polite' });
+  $history = h('section', { 'aria-labelledby': 'history-title', hidden: state.view !== 'history' });
+  $listView = h('div', { hidden: state.view !== 'list' },
+    h('div', { class: 'toolbar' },
+      tabsEl,
+      h('div', { class: 'search' }, icon('search', 18), search)),
+    $list);
+  $historyBtn = h('button', {
+    class: 'btn btn-icon btn-ghost', type: 'button', title: 'History', 'aria-label': 'History',
+    'aria-pressed': String(state.view === 'history'),
+    onClick: () => showView(state.view === 'history' ? 'list' : 'history'),
+  }, icon('clock', 18));
 
   $app.replaceChildren(
     $offline,
@@ -205,18 +225,32 @@ function renderMain(email) {
       h('div', { class: 'nav-actions' },
         h('button', { class: 'btn btn-primary', type: 'button', 'aria-label': 'Add food', onClick: () => openItemDialog() },
           icon('plus', 18), h('span', { class: 'btn-label' }, 'Add food')),
+        $historyBtn,
         h('button', {
           class: 'btn btn-icon btn-ghost', type: 'button', title: `Sign out (${email})`,
           'aria-label': `Sign out (${email})`,
           onClick: () => supabase.auth.signOut(),
         }, icon('logout', 18)))),
-    h('main', { class: 'main' },
-      h('div', { class: 'toolbar' },
-        tabsEl,
-        h('div', { class: 'search' }, icon('search', 18), search)),
-      $list),
+    h('main', { class: 'main' }, $listView, $history),
   );
   renderList();
+  renderHistory();
+}
+
+function showView(view) {
+  state.view = view;
+  $listView.hidden = view !== 'list';
+  $history.hidden = view !== 'history';
+  $historyBtn.setAttribute('aria-pressed', String(view === 'history'));
+  window.scrollTo(0, 0);
+  if (view === 'history') {
+    renderHistory();
+    $history.querySelector('h2')?.focus();
+    // Loading re-draws the screen, so put focus back on the heading afterwards.
+    loadHistory().then(() => { if (state.view === 'history') $history?.querySelector('h2')?.focus(); });
+  } else {
+    loadItems();
+  }
 }
 
 function withStatus(items) {
@@ -301,6 +335,118 @@ function foodCard(item) {
         }, icon('trash', 18)))));
 }
 
+/* ---------- history ---------- */
+
+function startOfMonthISO() {
+  const d = new Date();
+  return localISO(new Date(d.getFullYear(), d.getMonth(), 1));
+}
+// finished_at is a timestamp: turn it into the local calendar day it happened on.
+const finishedDay = (item) => localISO(new Date(item.finished_at));
+
+function dayLabel(iso) {
+  const today = localISO();
+  if (iso === today) return 'Today';
+  if (iso === addDays(today, -1)) return 'Yesterday';
+  return parseISO(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function renderHistory() {
+  if (!$history) return;
+  const heading = h('div', { class: 'history-head' },
+    h('button', { class: 'btn btn-ghost', type: 'button', onClick: () => showView('list') },
+      icon('back', 18), 'Back to food'),
+    h('h2', { class: 'history-title', id: 'history-title', tabindex: '-1' }, 'History'),
+    h('p', { class: 'hint' }, 'What was eaten or thrown out in the last 30 days.'));
+
+  if (!state.historyLoaded) {
+    const body = [heading, h('p', null, state.historyError || 'Loading history…')];
+    if (state.historyError) body.push(h('button', { class: 'btn btn-secondary', onClick: loadHistory }, 'Try again'));
+    $history.replaceChildren(...body);
+    return;
+  }
+
+  const monthStart = startOfMonthISO();
+  const thisMonth = state.history.filter((i) => finishedDay(i) >= monthStart);
+  const eaten = thisMonth.filter((i) => i.status === 'eaten').length;
+  const tossed = thisMonth.length - eaten;
+  const monthName = new Date().toLocaleDateString(undefined, { month: 'long' });
+  const summary = h('div', { class: 'card history-summary' },
+    h('div', { class: 'card-kicker' }, `${monthName} so far`),
+    h('div', { class: 'history-stats' },
+      h('div', { class: 'stat' }, h('span', { class: 'stat-num' }, eaten), h('span', null, 'eaten')),
+      h('div', { class: 'stat' }, h('span', { class: 'stat-num' }, tossed), h('span', null, 'thrown out'))),
+    thisMonth.length
+      ? h('div', { class: 'hint' }, `${Math.round((eaten / thisMonth.length) * 100)}% of finished leftovers got eaten.`)
+      : null);
+
+  const cutoff = addDays(localISO(), -30);
+  const recent = state.history.filter((i) => finishedDay(i) > cutoff);
+  if (!recent.length) {
+    $history.replaceChildren(heading, summary,
+      h('div', { class: 'empty' },
+        icon('clock', 40),
+        h('div', { class: 'empty-title' }, 'Nothing here yet'),
+        h('p', null, 'When you mark food as eaten or thrown out, it shows up here.')));
+    return;
+  }
+
+  const groups = new Map();
+  for (const item of recent) {
+    const day = finishedDay(item);
+    if (!groups.has(day)) groups.set(day, []);
+    groups.get(day).push(item);
+  }
+  $history.replaceChildren(heading, summary,
+    ...[...groups].map(([day, items]) => h('section', { class: 'section' },
+      h('h3', { class: 'section-title' }, dayLabel(day)),
+      h('ul', { class: 'list' }, items.map(historyRow)))));
+}
+
+function historyRow(item) {
+  const url = item.photo_path ? photoUrls.get(item.photo_path)?.url : null;
+  const photo = url
+    ? h('button', { class: 'food-photo small', type: 'button', 'aria-label': `Show photo of ${item.name}`, onClick: () => showPhoto(url, item.name) },
+        h('img', { src: url, alt: '', loading: 'lazy' }))
+    : h('div', { class: 'food-photo small', 'aria-hidden': 'true' }, icon('camera', 20));
+  const wasEaten = item.status === 'eaten';
+  return h('li', null,
+    h('article', { class: 'card food history-row' },
+      photo,
+      h('div', { class: 'food-info static' },
+        h('div', { class: 'food-name' }, item.name),
+        h('div', { class: 'food-meta' },
+          h('span', { class: `status ${wasEaten ? 'status-eaten' : 'status-tossed'}` }, wasEaten ? 'Eaten' : 'Thrown out'),
+          h('span', { class: `tag ${item.location === 'freezer' ? 'tag-accent-2' : 'tag-accent'}` },
+            item.location === 'freezer' ? 'Freezer' : 'Fridge'))),
+      h('button', {
+        class: 'btn btn-secondary put-back', type: 'button',
+        'aria-label': `Put ${item.name} back in the ${item.location}`, onClick: () => putBack(item),
+      }, 'Put back')));
+}
+
+async function putBack(item) {
+  state.history = state.history.filter((i) => i.id !== item.id);
+  renderHistory();
+  const { error } = await supabase.from('items')
+    .update({ status: 'active', finished_at: null })
+    .eq('id', item.id);
+  if (error) {
+    toast('Couldn’t put that back. Try again.');
+    return loadHistory();
+  }
+  toast(`Put “${item.name}” back in the ${item.location}`, {
+    label: 'Undo',
+    run: async () => {
+      const { error: undoErr } = await supabase.from('items')
+        .update({ status: item.status, finished_at: item.finished_at })
+        .eq('id', item.id);
+      if (undoErr) toast('Couldn’t undo. Try again.');
+      loadHistory();
+    },
+  });
+}
+
 function showPhoto(url, name) {
   const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
@@ -331,6 +477,28 @@ async function loadItems() {
   renderList();
 }
 
+async function loadHistory() {
+  // Enough to cover both the last 30 days and the whole of this month.
+  const sinceISO = [startOfMonthISO(), addDays(localISO(), -30)].sort()[0];
+  const { data, error } = await supabase
+    .from('items')
+    .select('id, name, photo_path, location, date_stored, use_by, status, finished_at')
+    .in('status', ['eaten', 'tossed'])
+    .gte('finished_at', parseISO(sinceISO).toISOString())
+    .order('finished_at', { ascending: false })
+    .limit(500);
+  if (error) {
+    if (!state.historyLoaded) { state.historyError = 'Couldn’t load history. Check your connection.'; renderHistory(); }
+    else toast('Couldn’t refresh history.');
+    return;
+  }
+  await refreshPhotoUrls(data);
+  state.history = data;
+  state.historyLoaded = true;
+  state.historyError = '';
+  renderHistory();
+}
+
 async function refreshPhotoUrls(items) {
   const now = Date.now();
   const needed = items
@@ -346,7 +514,7 @@ async function refreshPhotoUrls(items) {
 
 function scheduleReload() {
   clearTimeout(reloadTimer);
-  reloadTimer = setTimeout(loadItems, 300);
+  reloadTimer = setTimeout(() => (state.view === 'history' ? loadHistory() : loadItems()), 300);
 }
 
 function startLive() {
@@ -360,8 +528,12 @@ function stopLive() {
   if (channel) supabase.removeChannel(channel);
   channel = null;
   $list = null;
+  $history = null;
+  state.view = 'list';
   state.items = [];
   state.loaded = false;
+  state.history = [];
+  state.historyLoaded = false;
 }
 
 document.addEventListener('visibilitychange', () => {
