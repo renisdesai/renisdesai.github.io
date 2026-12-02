@@ -1,13 +1,13 @@
 # Leftovers: enhancement list
 
 From a code review on 2 December 2026. Grouped by priority, most useful first.
-Nothing here is built yet.
+Items 1 to 3 were built on 2 December 2026; the rest are not built yet.
 
 ## High priority
 
-1. **Take a photo with the camera.** *(Requested.)* Give the add dialog two buttons, "Take photo" and "Choose from library". The first opens the rear camera directly (`capture="environment"`). Today the single photo button opens the phone's own picker. On iPhone that picker usually includes "Take Photo", and on Android it often does, but it takes an extra tap and isn't obvious. Desktop browsers ignore `capture`, so the button should only show on phones. Small change, all in `app.js`.
-2. **Edit an item.** You can't change the name, dates, location or photo after saving. The only fix today is "Threw it out" and adding it again, which records a false "tossed" in the history. Tap a card to open the same dialog, filled in.
-3. **Move between fridge and freezer.** This is a common real-world action. When an item moves to the freezer, offer a new use-by date (default 90 days from today) instead of keeping the fridge date.
+1. ✅ **Take a photo with the camera.** *(Requested.)* Give the add dialog two buttons, "Take photo" and "Choose from library". The first opens the rear camera directly (`capture="environment"`). Today the single photo button opens the phone's own picker. On iPhone that picker usually includes "Take Photo", and on Android it often does, but it takes an extra tap and isn't obvious. Desktop browsers ignore `capture`, so the button should only show on phones. Small change, all in `app.js`.
+2. ✅ **Edit an item.** You can't change the name, dates, location or photo after saving. The only fix today is "Threw it out" and adding it again, which records a false "tossed" in the history. Tap a card to open the same dialog, filled in.
+3. ✅ **Move between fridge and freezer.** This is a common real-world action. When an item moves to the freezer, offer a new use-by date (default 90 days from today) instead of keeping the fridge date.
 4. **Portions.** Leftovers are usually eaten a bit at a time. Add an optional portion count ("3 portions") where "Ate one" counts down and the item only finishes at zero. Needs a new `portions` column.
 
 ## Medium priority

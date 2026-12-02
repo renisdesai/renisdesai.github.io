@@ -48,7 +48,11 @@ body { min-height: 100vh; min-height: 100dvh; }
 }
 button.food-photo { cursor: zoom-in; }
 .food-photo img { width: 100%; height: 100%; object-fit: cover; }
-.food-info { flex: 1; min-width: 0; }
+.food-info {
+  flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center;
+  background: none; border: none; padding: 0; margin: 0; text-align: left; font: inherit; color: inherit;
+  cursor: pointer; border-radius: var(--radius-sm);
+}
 .food-name { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .food-meta { display: flex; align-items: center; gap: var(--space-2); margin-top: 4px; flex-wrap: wrap; }
 .tag { font-size: 12px; }
@@ -77,13 +81,18 @@ button.food-photo { cursor: zoom-in; }
 .row { display: flex; gap: var(--space-3); }
 .row > * { flex: 1; min-width: 0; }
 
-.photo-pick {
-  width: 100%; height: 140px; border: 2px dashed var(--color-neutral-400); border-radius: var(--radius-lg);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  background: var(--color-neutral-100); cursor: pointer; color: var(--color-neutral-700);
-  font: 14px var(--font-body); flex-direction: column; gap: var(--space-2); padding: 0;
+.photo-box > .label { display: block; font-size: 13px; margin-bottom: 5px; color: var(--color-neutral-800); }
+.photo-empty {
+  display: flex; gap: var(--space-2); justify-content: center; flex-wrap: wrap;
+  padding: var(--space-4); border: 2px dashed var(--color-neutral-400); border-radius: var(--radius-lg);
+  background: var(--color-neutral-100);
 }
-.photo-pick img { width: 100%; height: 100%; object-fit: cover; }
+.photo-empty .btn { flex: 1; min-width: 130px; padding-block: 12px; background: #fff; }
+.photo-preview { height: 160px; border-radius: var(--radius-lg); overflow: hidden; background: var(--color-neutral-100); }
+.photo-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-actions { display: flex; gap: var(--space-2); margin-top: var(--space-2); flex-wrap: wrap; }
+.photo-actions .btn { padding-block: 8px; }
+.dialog:focus { outline: none; }
 
 .loc-buttons { display: flex; gap: var(--space-2); }
 .loc {

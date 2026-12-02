@@ -38,6 +38,8 @@ where email = 'person@example.com';
 - Sign-in is by email and password, and the session is remembered on each device; only emails in `allowed_users` can see or change anything (enforced by database rules, not the app).
 - All household members share one list. Changes reach other open devices live, and the list refreshes when the app comes back to the foreground.
 - "Ate it" and "Threw it out" keep the item with status `eaten` or `tossed` (with `finished_at`), so history is available later. Both offer Undo.
+- Tap an item's name to edit it: name, dates, location or photo. Moving an item between the fridge and freezer suggests a new use-by date counted from today (moving it back restores the saved date). A replaced or removed photo is deleted from storage.
+- On phones, "Take photo" opens the rear camera directly and "Choose photo" opens the photo library.
 - Photos are shrunk on the phone to at most 1280px JPEG before upload, then stored in a private `photos` bucket and shown through temporary signed links.
 - Fridge items default to a use-by 4 days after storing, freezer items to 90 days.
 

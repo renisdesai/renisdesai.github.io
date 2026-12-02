@@ -25,6 +25,7 @@ const ICONS = {
   fridge: 'M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 10h16M9 3v4',
   plus: 'M12 5v14M5 12h14',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35',
+  image: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 16l5-5 4 4 2-2 5 5M15.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
   camera: 'M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   bowl: 'M20 8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2c0 4 2 5 2 9a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2c0-4 2-5 2-9zM7 14h10',
   check: 'M20 6L9 17l-5-5',
@@ -202,7 +203,7 @@ function renderMain(email) {
     h('header', { class: 'nav' },
       h('div', { class: 'nav-brand' }, icon('fridge', 24), h('span', null, 'Leftovers')),
       h('div', { class: 'nav-actions' },
-        h('button', { class: 'btn btn-primary', type: 'button', 'aria-label': 'Add food', onClick: () => openAddDialog() },
+        h('button', { class: 'btn btn-primary', type: 'button', 'aria-label': 'Add food', onClick: () => openItemDialog() },
           icon('plus', 18), h('span', { class: 'btn-label' }, 'Add food')),
         h('button', {
           class: 'btn btn-icon btn-ghost', type: 'button', title: `Sign out (${email})`,
@@ -256,7 +257,7 @@ function renderList() {
       icon('bowl', 40),
       h('div', { class: 'empty-title' }, title),
       h('p', null, q ? 'Try a different search.' : 'Add leftovers so you know what to eat before it spoils.'),
-      q ? null : h('button', { class: 'btn btn-secondary', onClick: () => openAddDialog() }, 'Add food')));
+      q ? null : h('button', { class: 'btn btn-secondary', onClick: () => openItemDialog() }, 'Add food')));
     return;
   }
 
@@ -264,10 +265,11 @@ function renderList() {
     title ? h('h2', { class: `section-title ${cls || ''}` }, title) : null,
     h('ul', { class: 'list' }, list.map(foodCard)));
 
-  $list.replaceChildren(
+  // replaceChildren would print a null as the word "null", so leave empty sections out.
+  $list.replaceChildren(...[
     soon.length ? section('Eat soon', soon, 'soon') : null,
     fresh.length ? section(soon.length ? 'Everything else' : '', fresh) : null,
-  );
+  ].filter(Boolean));
 }
 
 function foodCard(item) {
@@ -280,7 +282,9 @@ function foodCard(item) {
   return h('li', null,
     h('article', { class: 'card elev-sm food' },
       photo,
-      h('div', { class: 'food-info' },
+      h('button', {
+        class: 'food-info', type: 'button', 'aria-label': `Edit ${item.name}`, onClick: () => openItemDialog(item),
+      },
         h('div', { class: 'food-name' }, item.name),
         h('div', { class: 'food-meta' },
           h('span', { class: `tag ${item.location === 'freezer' ? 'tag-accent-2' : 'tag-accent'}` },
@@ -411,139 +415,211 @@ async function shrinkImage(file, maxSide = 1280, quality = 0.8) {
   }
 }
 
-/* ---------- add food dialog ---------- */
+/* ---------- add / edit food dialog ---------- */
 
-function openAddDialog() {
+// Phones and tablets get a separate "Take photo" button that opens the camera directly.
+const hasTouchCamera = window.matchMedia('(pointer: coarse)').matches;
+const placeName = (loc) => (loc === 'freezer' ? 'freezer' : 'fridge');
+
+function openItemDialog(item) {
+  const editing = Boolean(item);
   const today = localISO();
   const form = {
-    name: '', photo: null, preview: '', dateStored: today, location: 'fridge',
-    useBy: addDays(today, DEFAULT_DAYS.fridge), useByTouched: false, saving: false,
+    name: editing ? item.name : '',
+    photo: null, // a new, shrunk photo waiting to upload
+    removePhoto: false, // editing: take the existing photo off
+    preview: editing && item.photo_path ? photoUrls.get(item.photo_path)?.url || '' : '',
+    dateStored: editing ? item.date_stored : today,
+    location: editing ? item.location : 'fridge',
+    useBy: editing ? item.use_by : addDays(today, DEFAULT_DAYS.fridge),
+    useByTouched: editing,
+    saving: false,
   };
   const opener = document.activeElement;
 
+  const clearBlobPreview = () => { if (form.photo && form.preview) URL.revokeObjectURL(form.preview); };
   const close = () => {
-    if (form.preview) URL.revokeObjectURL(form.preview);
+    clearBlobPreview();
     backdrop.remove();
     document.removeEventListener('keydown', onKey);
-    if (opener && opener.focus) opener.focus();
+    if (opener && opener.isConnected && opener.focus) opener.focus();
   };
   const onKey = (e) => { if (e.key === 'Escape' && !form.saving) close(); };
 
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
   const showError = (msg) => { error.textContent = msg; error.hidden = !msg; };
 
-  // Photo
-  const fileInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
-  const photoBtn = h('button', { class: 'photo-pick', type: 'button', onClick: () => fileInput.click() });
+  // Photo: "Take photo" opens the rear camera; "Choose photo" opens the library / files.
+  const cameraInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
+  const libraryInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  const photoBox = h('div', { class: 'photo-box' });
+
+  const takeBtn = (label) => h('button', { class: 'btn btn-secondary', type: 'button', onClick: () => cameraInput.click() },
+    icon('camera', 18), label);
+  const chooseBtn = (label) => h('button', { class: 'btn btn-secondary', type: 'button', onClick: () => libraryInput.click() },
+    icon('image', 18), label);
+
   const drawPhoto = () => {
-    if (form.preview) photoBtn.replaceChildren(h('img', { src: form.preview, alt: 'Photo of the food' }));
-    else photoBtn.replaceChildren(icon('camera', 28), h('span', null, 'Add a photo (optional)'));
-    photoBtn.setAttribute('aria-label', form.preview ? 'Change photo' : 'Add a photo');
+    if (form.preview) {
+      photoBox.replaceChildren(
+        h('div', { class: 'photo-preview' }, h('img', { src: form.preview, alt: 'Photo of the food' })),
+        h('div', { class: 'photo-actions' },
+          hasTouchCamera ? takeBtn('Retake') : null,
+          chooseBtn(hasTouchCamera ? 'Choose' : 'Change photo'),
+          h('button', {
+            class: 'btn btn-ghost', type: 'button',
+            onClick: () => {
+              clearBlobPreview();
+              form.photo = null;
+              form.preview = '';
+              form.removePhoto = true;
+              drawPhoto();
+            },
+          }, 'Remove')));
+    } else {
+      photoBox.replaceChildren(
+        h('span', { class: 'label' }, 'Photo (optional)'),
+        h('div', { class: 'photo-empty' },
+          hasTouchCamera ? takeBtn('Take photo') : null,
+          chooseBtn(hasTouchCamera ? 'Choose photo' : 'Add a photo')));
+    }
   };
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files && fileInput.files[0];
+  const onPicked = async (input) => {
+    const file = input.files && input.files[0];
+    input.value = '';
     if (!file) return;
     showError('');
     try {
       const blob = await shrinkImage(file);
-      if (form.preview) URL.revokeObjectURL(form.preview);
+      clearBlobPreview();
       form.photo = blob;
       form.preview = URL.createObjectURL(blob);
       drawPhoto();
     } catch {
       showError('Couldn’t read that photo. Try a different one.');
     }
-    fileInput.value = '';
-  });
+  };
+  cameraInput.addEventListener('change', () => onPicked(cameraInput));
+  libraryInput.addEventListener('change', () => onPicked(libraryInput));
   drawPhoto();
 
   // Name
   const nameInput = h('input', {
     class: 'input', id: 'f-name', type: 'text', placeholder: 'e.g. Chicken curry', maxlength: 200,
-    autocomplete: 'off', onInput: (e) => { form.name = e.target.value; saveBtn.disabled = !form.name.trim(); },
+    autocomplete: 'off', value: form.name,
+    onInput: (e) => { form.name = e.target.value; saveBtn.disabled = !form.name.trim(); },
   });
 
   // Dates and location
   const useByInput = h('input', { class: 'input', id: 'f-useby', type: 'date', value: form.useBy });
   const hint = h('div', { class: 'hint' });
+  const setUseBy = (iso) => { form.useBy = iso; useByInput.value = iso; };
+
+  // Adding: suggest a use-by from the date stored, unless the person picked one.
   const suggest = () => {
-    if (!form.useByTouched) {
-      form.useBy = addDays(form.dateStored, DEFAULT_DAYS[form.location]);
-      useByInput.value = form.useBy;
-    }
+    if (!form.useByTouched) setUseBy(addDays(form.dateStored, DEFAULT_DAYS[form.location]));
     hint.textContent = form.useByTouched
       ? 'Custom date'
       : `Suggested: ${DEFAULT_DAYS[form.location]} days for ${form.location} leftovers`;
   };
+  // Editing: moving it starts a new clock from today; moving it back restores the saved date.
+  const onMove = () => {
+    if (form.location === item.location) {
+      setUseBy(item.use_by);
+      hint.textContent = '';
+    } else {
+      setUseBy(addDays(today, DEFAULT_DAYS[form.location]));
+      hint.textContent = `Moving to the ${placeName(form.location)} today: suggested ${DEFAULT_DAYS[form.location]} days from now (was ${formatDate(item.use_by)}). You can change it.`;
+    }
+  };
+
   useByInput.addEventListener('change', (e) => {
     if (!e.target.value) return;
     form.useBy = e.target.value;
     form.useByTouched = true;
-    suggest();
+    if (editing) hint.textContent = '';
+    else suggest();
   });
   const storedInput = h('input', {
     class: 'input', id: 'f-stored', type: 'date', value: form.dateStored, max: today,
-    onChange: (e) => { if (e.target.value) { form.dateStored = e.target.value; suggest(); } },
+    onChange: (e) => {
+      if (!e.target.value) return;
+      form.dateStored = e.target.value;
+      if (!editing) suggest();
+    },
   });
   const locBtns = ['fridge', 'freezer'].map((loc) => h('button', {
     class: 'loc', type: 'button', 'aria-pressed': String(form.location === loc), 'data-loc': loc,
     onClick: () => {
+      if (form.location === loc) return;
       form.location = loc;
       locBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.loc === loc)));
-      suggest();
+      if (editing) onMove();
+      else suggest();
     },
   }, loc === 'fridge' ? 'Fridge' : 'Freezer'));
-  suggest();
+  if (!editing) suggest();
 
   // Save
-  const saveBtn = h('button', { class: 'btn btn-primary', type: 'submit', disabled: true }, 'Save');
+  const saveBtn = h('button', { class: 'btn btn-primary', type: 'submit', disabled: !form.name.trim() }, 'Save');
   const cancelBtn = h('button', { class: 'btn btn-ghost', type: 'button', onClick: close }, 'Cancel');
 
   const save = async (e) => {
     e.preventDefault();
     const name = form.name.trim();
     if (!name || form.saving) return;
+    const unlock = (msg) => {
+      form.saving = false;
+      saveBtn.disabled = false;
+      cancelBtn.disabled = false;
+      saveBtn.textContent = 'Save';
+      showError(msg);
+    };
     form.saving = true;
     saveBtn.disabled = true;
     cancelBtn.disabled = true;
     saveBtn.textContent = form.photo ? 'Uploading…' : 'Saving…';
     showError('');
 
-    let photoPath = null;
+    let newPath = null;
     if (form.photo) {
-      photoPath = `${crypto.randomUUID()}.jpg`;
+      newPath = `${crypto.randomUUID()}.jpg`;
       const { error: upErr } = await supabase.storage.from('photos')
-        .upload(photoPath, form.photo, { contentType: 'image/jpeg' });
-      if (upErr) {
-        form.saving = false;
-        saveBtn.disabled = false;
-        cancelBtn.disabled = false;
-        saveBtn.textContent = 'Save';
-        return showError('The photo didn’t upload. Check your connection and try again.');
-      }
+        .upload(newPath, form.photo, { contentType: 'image/jpeg' });
+      if (upErr) return unlock('The photo didn’t upload. Check your connection and try again.');
     }
-    const { error: insErr } = await supabase.from('items').insert({
+
+    const oldPath = editing ? item.photo_path : null;
+    const photoPath = newPath || (form.removePhoto ? null : oldPath);
+    const fields = {
       name, photo_path: photoPath, location: form.location,
       date_stored: form.dateStored, use_by: form.useBy,
-    });
-    if (insErr) {
-      if (photoPath) supabase.storage.from('photos').remove([photoPath]);
-      form.saving = false;
-      saveBtn.disabled = false;
-      cancelBtn.disabled = false;
-      saveBtn.textContent = 'Save';
-      return showError('Couldn’t save. Check your connection and try again.');
+    };
+    const { error: dbErr } = editing
+      ? await supabase.from('items').update(fields).eq('id', item.id)
+      : await supabase.from('items').insert(fields);
+    if (dbErr) {
+      if (newPath) supabase.storage.from('photos').remove([newPath]);
+      return unlock('Couldn’t save. Check your connection and try again.');
+    }
+    if (oldPath && oldPath !== photoPath) {
+      // The old photo is no longer used by anything.
+      supabase.storage.from('photos').remove([oldPath]);
+      photoUrls.delete(oldPath);
     }
     close();
+    if (editing && form.location !== item.location) toast(`Moved “${name}” to the ${placeName(form.location)}`);
+    else if (editing) toast('Changes saved');
     loadItems();
   };
 
   const dialog = h('form', {
-    class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'add-title', onSubmit: save,
+    class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'item-title', tabindex: '-1',
+    onSubmit: save,
   },
-  h('h2', { class: 'dialog-title', id: 'add-title' }, 'Add food'),
+  h('h2', { class: 'dialog-title', id: 'item-title' }, editing ? 'Edit food' : 'Add food'),
   h('div', { class: 'dialog-body' },
-    photoBtn, fileInput,
+    photoBox, cameraInput, libraryInput,
     h('div', { class: 'field' }, h('label', { for: 'f-name' }, 'Name'), nameInput),
     h('div', { class: 'row' },
       h('div', { class: 'field' }, h('label', { for: 'f-stored' }, 'Date stored'), storedInput),
@@ -561,7 +637,9 @@ function openAddDialog() {
 
   document.addEventListener('keydown', onKey);
   document.body.append(backdrop);
-  nameInput.focus();
+  // Adding: jump straight to typing. Editing: don't pop the phone keyboard up uninvited.
+  if (editing) dialog.focus();
+  else nameInput.focus();
 }
 
 /* ---------- toast with optional undo ---------- */
