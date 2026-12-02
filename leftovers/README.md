@@ -41,6 +41,7 @@ where email = 'person@example.com';
 - Tap an item's name to edit it: name, dates, location or photo. Moving an item between the fridge and freezer suggests a new use-by date counted from today (moving it back restores the saved date). A replaced or removed photo is deleted from storage.
 - On phones, "Take photo" opens the rear camera directly and "Choose photo" opens the photo library.
 - The clock button opens History: everything eaten or thrown out in the last 30 days, grouped by day, with a count of eaten vs thrown out for the current month. "Put back" returns an item to the list (with Undo).
+- The phone's Back button (or swipe back) closes the edit dialog, an enlarged photo or History instead of leaving the app. Back is ignored while a save is in progress.
 - Photos are shrunk on the phone to at most 1280px JPEG before upload, then stored in a private `photos` bucket and shown through temporary signed links.
 - Fridge items default to a use-by 4 days after storing, freezer items to 90 days.
 

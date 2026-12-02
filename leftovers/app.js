@@ -178,6 +178,26 @@ function renderSignIn() {
   email.focus();
 }
 
+/* ---------- back button closes pop-ups ---------- */
+
+// Each pop-up (edit dialog, photo, History) adds a browser history entry, so the
+// phone's Back button or swipe closes it instead of leaving the app.
+const layers = [];
+function openLayer(onBack) {
+  layers.push(onBack);
+  history.pushState({ leftoversLayer: layers.length }, '');
+}
+// Close the top pop-up from a button in the app: go back one entry, which runs onBack.
+function closeLayer() {
+  if (layers.length) history.back();
+}
+window.addEventListener('popstate', () => {
+  const onBack = layers.pop();
+  if (!onBack) return;
+  // A pop-up can refuse (e.g. while saving): keep it open and restore its entry.
+  if (onBack() === false) openLayer(onBack);
+});
+
 /* ---------- main screen ---------- */
 
 let $list = null;
@@ -215,7 +235,7 @@ function renderMain(email) {
   $historyBtn = h('button', {
     class: 'btn btn-icon btn-ghost', type: 'button', title: 'History', 'aria-label': 'History',
     'aria-pressed': String(state.view === 'history'),
-    onClick: () => showView(state.view === 'history' ? 'list' : 'history'),
+    onClick: () => (state.view === 'history' ? closeLayer() : openHistory()),
   }, icon('clock', 18));
 
   $app.replaceChildren(
@@ -235,6 +255,11 @@ function renderMain(email) {
   );
   renderList();
   renderHistory();
+}
+
+function openHistory() {
+  showView('history');
+  openLayer(() => showView('list'));
 }
 
 function showView(view) {
@@ -354,7 +379,7 @@ function dayLabel(iso) {
 function renderHistory() {
   if (!$history) return;
   const heading = h('div', { class: 'history-head' },
-    h('button', { class: 'btn btn-ghost', type: 'button', onClick: () => showView('list') },
+    h('button', { class: 'btn btn-ghost', type: 'button', onClick: closeLayer },
       icon('back', 18), 'Back to food'),
     h('h2', { class: 'history-title', id: 'history-title', tabindex: '-1' }, 'History'),
     h('p', { class: 'hint' }, 'What was eaten or thrown out in the last 30 days.'));
@@ -448,12 +473,14 @@ async function putBack(item) {
 }
 
 function showPhoto(url, name) {
-  const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+  const dismiss = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+  const close = closeLayer;
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const box = h('button', { class: 'lightbox', type: 'button', 'aria-label': 'Close photo', onClick: close },
     h('img', { src: url, alt: name }));
   document.addEventListener('keydown', onKey);
   document.body.append(box);
+  openLayer(dismiss);
   box.focus();
 }
 
@@ -529,6 +556,7 @@ function stopLive() {
   channel = null;
   $list = null;
   $history = null;
+  layers.length = 0;
   state.view = 'list';
   state.items = [];
   state.loaded = false;
@@ -610,12 +638,13 @@ function openItemDialog(item) {
   const opener = document.activeElement;
 
   const clearBlobPreview = () => { if (form.photo && form.preview) URL.revokeObjectURL(form.preview); };
-  const close = () => {
+  const dismiss = () => {
     clearBlobPreview();
     backdrop.remove();
     document.removeEventListener('keydown', onKey);
     if (opener && opener.isConnected && opener.focus) opener.focus();
   };
+  const close = closeLayer;
   const onKey = (e) => { if (e.key === 'Escape' && !form.saving) close(); };
 
   const error = h('p', { class: 'error', role: 'alert', hidden: true });
@@ -779,6 +808,7 @@ function openItemDialog(item) {
       supabase.storage.from('photos').remove([oldPath]);
       photoUrls.delete(oldPath);
     }
+    form.saving = false;
     close();
     if (editing && form.location !== item.location) toast(`Moved “${name}” to the ${placeName(form.location)}`);
     else if (editing) toast('Changes saved');
@@ -809,6 +839,8 @@ function openItemDialog(item) {
 
   document.addEventListener('keydown', onKey);
   document.body.append(backdrop);
+  // Back while a save is in progress is ignored, so a half-finished save isn't lost.
+  openLayer(() => (form.saving ? false : dismiss()));
   // Adding: jump straight to typing. Editing: don't pop the phone keyboard up uninvited.
   if (editing) dialog.focus();
   else nameInput.focus();
